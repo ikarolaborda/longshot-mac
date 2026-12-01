@@ -1,0 +1,2 @@
+# The leading space is the unified-diff context marker, including on empty lines and Makefile recipes.
+mac-backend.patch whitespace=-blank-at-eol,-space-before-tab

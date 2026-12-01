@@ -332,6 +332,9 @@ def main():
         if release:
             info.update(CFBundleName=support_name, CFBundleShortVersionString=release[1],
                         CFBundleVersion=release[2], LongshotReleaseTag=release[0])
+        if app_id == APP_ID:
+            from title_library import add_title_picker, installation_lock
+            add_title_picker(app, info)
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
         run("codesign", "--force", "--sign", "-", app)
         run("codesign", "--verify", "--strict", app)
@@ -341,7 +344,11 @@ def main():
         installed_assets = data_root / data_name
         assets.rename(installed_assets)
         try:
-            install_app(app, output)
+            if app_id == APP_ID:
+                with installation_lock():
+                    install_app(app, output)
+            else:
+                install_app(app, output)
         except OSError:
             installed_assets.rename(assets)
             raise

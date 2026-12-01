@@ -1,0 +1,540 @@
+diff --git a/build_app.py b/build_app.py
+index acd2f30..b3e903d 100644
+--- a/build_app.py
++++ b/build_app.py
+@@ -72,7 +72,7 @@ VERSIONS['botw190'] = BOTW190
+ TITLES = {'0100F2C0115B6000': 'totk', '01007EF00011E000': 'botw'}
+ # Per game: app name, bundle identifier, executable name (= the player's data folder under
+ # ~/Library/Application Support/MacNativeGames, games/totk/runtime/game_version.h GAME_FOLDER)
+-APPS = {'totk': ('Tears of the Kingdom', 'org.macnativegames.totk', 'TOTK'), 'botw': ('Breath of the Wild', 'org.macnativegames.botw', 'BotW')}
++APPS = {'totk': ('Tears of the Kingdom', 'dev.longshot.game.totk', 'TOTK'), 'botw': ('Breath of the Wild', 'org.macnativegames.botw', 'BotW')}
+ # Switch 2 games (docs/ns2-port.md), built from a dump folder (base/, updates/<version>/ with exefs/ and romfs/, as Switch 2
+ # dumpers write it; no keys): the title ID in its main.npdm picks the game. Per game: the work folder name of its version
+ # (runtime/game_version.h TOTK_GAME_DIR), its repository folder (expected values, shared shader list) and the defines
+@@ -94,7 +94,7 @@ def ns2_game(version):
+ HACTOOL = ('https://github.com/SciresM/hactool.git', '1d64a83450e025622f3468c28fc4164dad2c5ef6')
+ APP_NAME = 'Tears of the Kingdom'
+ IOS_APP_NAME = 'TOTK'   # the iPhone / iPad home screen name: "Tears of the Kingdom" was cut to "Tears of the…" (user 2026-10-22)
+-BUNDLE_ID = 'org.macnativegames.totk'
++BUNDLE_ID = 'dev.longshot.game.totk'
+ # The languages the runtime gives the game (games/totk/runtime/services.c desired_language), as Info.plist
+ # CFBundleLocalizations: macOS offers a per-app language in System Settings only for an app that lists them.
+ # pt-BR only where the RomFS has the official USpt text (the 1.4.3 build, Breath of the Wild 1.9.0).
+@@ -1576,7 +1576,7 @@ def make_runtime(tree, version, logs, env, *, data=True):
+     The binary is the release's prebuilt one of this source when there is one (tools/prebuilt.py: a player needs no
+     command line tools); the rest are Python steps, run here without make then."""
+     name = prebuilt.runtime_name(version)
+-    if not prebuilt.place(REPO, name, tree / 'build' / name):
++    if version == 'v143' or not prebuilt.place(REPO, name, tree / 'build' / name):
+         prebuilt.compiler_needed(f'the {version} runtime')
+         target = ('runtime' if data else 'binary') + ('' if version == 'v0' else f'-{version}')
+         run(['make', f'-j{os.cpu_count() or 4}', target], logs / 'runtime.log', cwd=tree, env=env)
+@@ -1590,6 +1590,11 @@ def make_runtime(tree, version, logs, env, *, data=True):
+ 
+ def step_binary(tree, game, keys, env, logs, *, version="v0", title='0100f2c0115b6000'):
+     say('4/4 app: building the game binary (the launcher, app/launcher.m, is part of it)')
++    if version != 'v143' or not os.environ.get('LONGSHOT_TOTK_RECOMP'):
++        raise BuildError('Longshot requires the 1.4.3 update and the pinned TotK Recomp source')
++    run([tree/'.venv/bin/python', os.environ['LONGSHOT_TOTK_COMPILER'], os.environ['LONGSHOT_TOTK_RECOMP'],
++         tree/'extracted/v143/exefs', tree/'rewritten/v143/main.patched.bin', os.environ['LONGSHOT_TOTK_DEFINITIONS'],
++         tree/'runtime/longshot_table.inc'], logs/'longshot-cheats.log')
+     make_runtime(tree, version, logs, env)
+     build_warm_tool(tree, logs, env)
+     if game is not None and not (tree / 'build/AppIcon.icns').exists():   # the game's own icon from its control data; optional (none from a dump folder yet)
+@@ -2512,6 +2517,7 @@ def step_app(tree, out, logs, *, version="v0", game='totk', game_data='app', gam
+     if tmp.exists():
+         remove_tree(tmp)
+     res = tmp / 'Contents/Resources/totk'   # the launcher's game folder, for both games (app/launcher.m)
++    clone(Path(os.environ['LONGSHOT_TOTK_CREDITS']), tmp/'Contents/Resources/Credits.rtf')
+     files = app_modules(version) + [f'extracted/{version}/romfs/runtime-index.bin']   # romfs.bin: data_bundle
+     for index in expected.get('aoc', {}):   # Only installed, verified expansion pass volumes.
+         if not (tree / f'extracted/{version}/aoc/{index}/index.json').is_file():
+diff --git a/games/totk/Makefile b/games/totk/Makefile
+index 653b816..d7a206c 100644
+--- a/games/totk/Makefile
++++ b/games/totk/Makefile
+@@ -427,7 +427,7 @@ runtime-v121: binary-v121 game-data-v121
+ # Isolated 1.4.3 build; never replace the validated v0 executable or its game data.
+ .PHONY: runtime-v143 binary-v143
+ build/totk-native-v143: export MACOSX_DEPLOYMENT_TARGET := 26.0
+-build/totk-native-v143: $(wildcard runtime/*.[ch] runtime/*.m runtime/*.S) $(filter-out build/gfx/zeldaVR/gfx/totk_vr.m.o,$(GFX_OBJECTS)) build/gfx-v143/zeldaVR/gfx/totk_vr.m.o Makefile runtime/game_info.plist app/launcher.m runtime/cloud_save.m
++build/totk-native-v143: runtime/longshot_table.inc $(wildcard runtime/*.[ch] runtime/*.m runtime/*.S) $(filter-out build/gfx/zeldaVR/gfx/totk_vr.m.o,$(GFX_OBJECTS)) build/gfx-v143/zeldaVR/gfx/totk_vr.m.o Makefile runtime/game_info.plist app/launcher.m runtime/cloud_save.m
+ 	xcrun clang -std=c11 $(NATIVE_OPT) $(GAME_INFO) -g -Wall -Wextra -Werror -Wno-deprecated-declarations -Ithird_party/d2r_gfx/gfx/nvn/include -DTOTK_GAME_V143=1 -Ibuild -I$(OPUS_PREFIX)/include/opus -I$(VPX_PREFIX)/include runtime/loader.c runtime/game_data.c runtime/game_patches_v143.c runtime/world_survey.c runtime/game_slot.c runtime/services.c runtime/romfs.c runtime/threads.c runtime/gate.S runtime/hle_stack.S runtime/hle_stack.c runtime/thread_enter.S runtime/gfx_bridge.c runtime/frontend.m runtime/account.c runtime/input.c runtime/hid_feedback.c runtime/motion_fusion.c runtime/autoload.c runtime/gamepad.m runtime/input_prompts.m runtime/gamepad_feedback.m runtime/gfx_probe.c runtime/vpool_probe.m runtime/gpu_path_probe.m runtime/memory_probe.c runtime/shared_font.c runtime/ipc.c runtime/audio_renderer.c runtime/audio_mixer.c runtime/audio_reverb.c runtime/audio_effects.c runtime/fs_host.c runtime/opus_codec.c runtime/movie_host.c runtime/time_host.c runtime/applet_host.c runtime/swkbd_host.c app/launcher.m runtime/cloud_save.m $(filter-out build/gfx/zeldaVR/gfx/totk_vr.m.o,$(GFX_OBJECTS)) build/gfx-v143/zeldaVR/gfx/totk_vr.m.o $(OPUS_PREFIX)/lib/libopus.a $(VPX_PREFIX)/lib/libvpx.a -framework Metal -framework MetalFX -framework Foundation -framework QuartzCore -framework ImageIO -framework CoreGraphics -framework CoreText -framework UniformTypeIdentifiers -fobjc-arc -framework Cocoa -framework CoreVideo -framework CoreFoundation -framework AudioToolbox -framework GameController -framework CoreHaptics -framework IOKit -framework IOSurface -o "$@"
+ binary-v143: build/totk-native-v143 build/pso_manifest.tsv build/pso_title.tsv
+ runtime-v143: binary-v143 game-data-v143
+diff --git a/games/totk/app/launcher.m b/games/totk/app/launcher.m
+index 2a0d114..bf415c4 100644
+--- a/games/totk/app/launcher.m
++++ b/games/totk/app/launcher.m
+@@ -144,25 +144,7 @@ static void contrib_ask(NSString *path) {
+    data folder when that folder is gone (user 2026-10-22: nobody found the file in ~/Library). The file that was in the data
+    folder moves there once, with its reminder state. */
+ static NSString *contrib_file(NSString *data) {
+-    NSFileManager *fm = NSFileManager.defaultManager;
+-    NSString *old = [data stringByAppendingPathComponent:@"shader-list-contribution.txt"];
+-    NSString *folder = [NSBundle.mainBundle objectForInfoDictionaryKey:@"MNGContributionFolder"];
+-    if (![folder isKindOfClass:NSString.class] || !folder.length || ![fm fileExistsAtPath:folder.stringByDeletingLastPathComponent]) return old;
+-    if (![fm createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil]) return old;
+-    // the Mac's file (an iPhone / iPad contributes its own, totk_contrib_upload.h). Each game its own file: Tears of the
+-    // Kingdom's without a suffix, Breath of the Wild's -botw, Bananza's and Pokopia's -<TOTK_GAME_DIR>, as Ocarina of Time's
+-    // launcher. Until 2026-11-12 every game but Tears of the Kingdom wrote -botw's, so one file held Breath of the Wild's and
+-    // Pokopia's rows and whichever app sent it named its own game for both (the inbox: 464 Pokopia rows sent as Breath of
+-    // the Wild 1.6.0's).
+-    NSString *mine = [folder stringByAppendingPathComponent:!strcmp(GAME_FOLDER, "TOTK") ? @"shader-list-contribution.txt"
+-                      : !strcmp(GAME_FOLDER, "BotW") ? @"shader-list-contribution-botw.txt"
+-                      : [NSString stringWithFormat:@"shader-list-contribution-%s.txt", TOTK_GAME_DIR]];
+-    if (![fm fileExistsAtPath:mine] && [fm fileExistsAtPath:old]) {
+-        [fm moveItemAtPath:old toPath:mine error:nil];
+-        NSString *state = [old stringByAppendingString:@".reminded"];   // where the state was kept before (totk_contrib_state)
+-        if ([fm fileExistsAtPath:state]) [fm moveItemAtPath:state toPath:totk_contrib_state(mine) error:nil];
+-    }
+-    return mine;
++    return [data stringByAppendingPathComponent:@"shader-list-contribution.txt"];
+ }
+ 
+ static BOOL make_dir(NSString *path) {
+@@ -299,12 +281,13 @@ int runtime_app_launch(int argc, char **argv, char ***boot) {
+             return 1;
+         }
+         NSString *home = NSHomeDirectory();
+-        NSString *data = [home stringByAppendingPathComponent:@"Library/Application Support/MacNativeGames/" GAME_FOLDER];   /* game_version.h: TOTK, BotW */
+-        NSString *logs = [home stringByAppendingPathComponent:@"Library/Logs/MacNativeGames"];
++        NSString *data = [home stringByAppendingPathComponent:@"Library/Application Support/Longshot/TotK/Player"];   /* game_version.h: TOTK, BotW */
++        NSString *logs = [home stringByAppendingPathComponent:@"Library/Logs/Longshot/TotK"];
+         /* Folders the environment already names are kept (open --env TOTK_PROFILE_DIR=... runs a test on a save copy,
+            TOTK_GAME_SLOT_DIR shares one game slot with another build of the game: one game at a time on the Mac). */
+         NSString *(^env_or)(const char *, NSString *) = ^NSString *(const char *name, NSString *fallback) {
+             const char *v = getenv(name); return v && *v ? @(v) : fallback; };
++        data = env_or("LONGSHOT_TOTK_PLAYER_DIR", data);
+         NSString *profile = env_or("TOTK_PROFILE_DIR", [data stringByAppendingPathComponent:@"profile"]);
+         NSString *slot = env_or("TOTK_GAME_SLOT_DIR", [data stringByAppendingPathComponent:@"game-slot"]);
+         NSString *cache = env_or("TOTK_SHADER_CACHE", [data stringByAppendingPathComponent:[NSString stringWithFormat:@"shader-cache/rt-%s", DMSH_CHAIN]]);
+@@ -393,7 +376,7 @@ int runtime_app_launch(int argc, char **argv, char ***boot) {
+         if (!hasExternalSave) {
+             NSUserDefaults *sync = [[NSUserDefaults alloc] initWithSuiteName:@RUNTIME_SAVE_SYNC_DEFAULTS];
+             NSString *chosen = [sync stringForKey:@"TOTK_CLOUD_SAVE_FOLDER"];
+-            if (!getenv("TOTK_CLOUD_SAVE_DIR") && !getenv("TOTK_CLOUD_SAVE_FOLDER") && !chosen.length) chosen = cloud_folder_offer(sync);
++            if (!getenv("TOTK_CLOUD_SAVE_DIR") && !getenv("TOTK_CLOUD_SAVE_FOLDER") && !chosen.length && getenv("LONGSHOT_OFFER_CLOUD_SYNC")) chosen = cloud_folder_offer(sync);
+             if (!getenv("TOTK_CLOUD_SAVE_DIR") && chosen.length) setenv("TOTK_CLOUD_SAVE_FOLDER", chosen.fileSystemRepresentation, 0);
+         }
+         /* Player mods (runtime/romfs.c): <data>/mods/<version>/manifest.tsv, when present. With no controller connected at
+@@ -409,6 +392,11 @@ int runtime_app_launch(int argc, char **argv, char ***boot) {
+            language (defaults write org.macnativegames.totk AppleLanguages -array pt-BR). TOTK_LANG still overrides it. */
+         NSString *preferred = NSLocale.preferredLanguages.firstObject;
+         if (preferred) setenv("TOTK_LOCALE", preferred.UTF8String, 1);
++        setenv("TOTK_UNCAPPED_HZ", "display", 0);
++        // The installer prebuilds this Mac's archive. Make the title pipelines resident first,
++        // then let the existing workers fill any remaining pipelines as the game starts.
++        setenv("TOTK_WARM_BEFORE_TITLE", "0", 0);
++        setenv("TOTK_WARM_RESIDENT", "title-local", 0);
+         setenv("TOTK_GPU_ALLOW_SUBMIT", "1", 1);
+         setenv("TOTK_GPU_WIDEN", "1", 1);
+         setenv("TOTK_GPU_BLOCKRT", "1", 1);
+@@ -427,7 +415,7 @@ int runtime_app_launch(int argc, char **argv, char ***boot) {
+         { const char *seed = getenv("TOTK_SHADER_SEED_DIR");   // what this app serves leaves the file before the reminder counts it
+           NSString *build = [root stringByAppendingPathComponent:@"build"];
+           totk_contrib_prune(contrib, seed ? @(seed) : [build stringByAppendingPathComponent:@"shader-seed"], build); }
+-        contrib_ask(contrib);
++        if (getenv("LONGSHOT_OFFER_SHADER_CONTRIBUTION")) contrib_ask(contrib);
+         setenv("TOTK_BOARD_DIR", data.fileSystemRepresentation, 0);   // the leaderboard's folder (runtime/board_upload.h); a test run keeps its own;
+         //   named first: the uploads below send the board's id with the rows (totk_inbox_board_id)
+         totk_inbox_start(contrib, @"mac");   // the player chose "Contribute shaders": sent while playing
+diff --git a/games/totk/runtime/frontend.m b/games/totk/runtime/frontend.m
+index 86e9565..bcfa5a1 100644
+--- a/games/totk/runtime/frontend.m
++++ b/games/totk/runtime/frontend.m
+@@ -10,6 +10,7 @@
+ #include <pthread.h>
+ #include "runtime.h"
+ #include "game_version.h"
++#include "keyboard_map.h"
+ #include "totk_ui_lang.h"
+ #include "gamepad_layout.h"
+ #import "playtime.h"
+@@ -192,7 +193,8 @@ static void front_hdr_apply(int enabled){
+    pointer -- moved to the window's centre, detached from the mouse and hidden -- and sends the mouse's buttons and
+    movement to gamepad.m. It lets go when the window loses the keyboard (Command-Tab, a click elsewhere), during text
+    entry, while the settings panel is open and when mouse mode goes off (front_mouse_update). */
+-static BOOL mouseHeld;
++static BOOL mouseHeld, mouseReleased, wheelLatch, cheatMenuOpen;
++static void longshot_show_cheats(void);
+ static int textEntryOpen;
+ static void front_mouse_update(void);
+ int taa_enabled(void);   /* third_party/d2r_gfx/gfx/nvn/totk_taa.m: edge smoothing in the settings panel */
+@@ -361,6 +363,12 @@ static int front_modifier_down(NSEvent *e){
+  if(!(f&shared))return 0;
+  return f&pair?!!(f&side):1;
+ }
++static BOOL keymapWheelToggle(void) {
++    KeyMap map; extern void runtime_keymap_get(KeyMap *);
++    runtime_keymap_get(&map);
++    return keymap_action_of(&map, KEYMAP_MOUSE_FIRST+2, NULL) == KEYMAP_ZR;
++}
++#include "longshot_cheat_menu.h"
+ @interface TOTKInputView:NSView
+ @property(strong) NSTimer *cursorHideTimer;
+ @property BOOL cursorAutoHideActive;
+@@ -375,14 +383,19 @@ -(void)keyDown:(NSEvent *)e{
+  /* AppKit normally handles menu equivalents first. If a Command event reaches
+     this view, offer it to the menu rather than turning its key into gameplay. */
+  if(e.modifierFlags&NSEventModifierFlagCommand){[NSApp.mainMenu performKeyEquivalent:e];return;}
+- if(textEntryOpen)return;if(settingsOpen&&e.keyCode!=18){if(e.keyCode==53)settings_show(0);return;}runtime_input_key(e.keyCode,1);
++ if(textEntryOpen)return;
++ if(!settingsOpen && e.keyCode==KEYMAP_CHEATS_KEY){if(!e.isARepeat)longshot_show_cheats();return;}
++ if(!settingsOpen && (e.modifierFlags & NSEventModifierFlagOption) && (e.keyCode==10 || e.keyCode==50)){
++     if(!e.isARepeat){mouseReleased=!mouseReleased;front_mouse_update();}return;
++ }
++ if(settingsOpen&&e.keyCode!=KEYMAP_SETTINGS_KEY){if(e.keyCode==53)settings_show(0);return;}runtime_input_key(e.keyCode,1);
+ }
+ -(void)keyUp:(NSEvent *)e{runtime_input_key(e.keyCode,0);}
+ /* Shift, Control and Option, left and right apart, are keys of the layout (keyboard_map.h); they come as flag changes.
+    While the settings panel or text entry is open only their releases go through. */
+ -(void)flagsChanged:(NSEvent *)e{
+  /* Command takes over from window input; do not leave movement or modifiers held. */
+- if(e.modifierFlags&NSEventModifierFlagCommand){runtime_input_clear_window();return;}
++ if(e.modifierFlags&NSEventModifierFlagCommand){wheelLatch=NO;runtime_mouse_release();runtime_input_clear_window();return;}
+  int down=front_modifier_down(e);if(down>=0&&(!(settingsOpen||textEntryOpen)||!down))runtime_input_key(e.keyCode,down);
+ }
+ /* The game has no mouse controls. In native full screen, keep the pointer out of the picture while idle, but show it again
+@@ -402,12 +415,12 @@ -(void)mouseMoved:(NSEvent *)e{
+ -(void)mouseDragged:(NSEvent *)e{if(mouseHeld)runtime_mouse_move(e.deltaX,e.deltaY);}
+ -(void)rightMouseDragged:(NSEvent *)e{if(mouseHeld)runtime_mouse_move(e.deltaX,e.deltaY);}
+ -(void)otherMouseDragged:(NSEvent *)e{if(mouseHeld)runtime_mouse_move(e.deltaX,e.deltaY);}
+--(void)mouseDown:(NSEvent *)e{(void)e;if(mouseHeld)runtime_mouse_button(0,1);}
++-(void)mouseDown:(NSEvent *)e{(void)e;if(mouseReleased){mouseReleased=NO;front_mouse_update();return;}if(mouseHeld)runtime_mouse_button(0,1);}
+ -(void)mouseUp:(NSEvent *)e{(void)e;runtime_mouse_button(0,0);}
+ -(void)rightMouseDown:(NSEvent *)e{(void)e;if(mouseHeld)runtime_mouse_button(1,1);}   /* no context menu */
+ -(void)rightMouseUp:(NSEvent *)e{(void)e;runtime_mouse_button(1,0);}
+--(void)otherMouseDown:(NSEvent *)e{if(mouseHeld)runtime_mouse_button((int)e.buttonNumber,1);}   /* 2 middle, 3 and 4 the side buttons */
+--(void)otherMouseUp:(NSEvent *)e{runtime_mouse_button((int)e.buttonNumber,0);}
++-(void)otherMouseDown:(NSEvent *)e{if(!mouseHeld)return; if(e.buttonNumber==2 && keymapWheelToggle()){wheelLatch=!wheelLatch;runtime_mouse_button(2,wheelLatch);}else runtime_mouse_button((int)e.buttonNumber,1);}   /* 2 middle, 3 and 4 the side buttons */
++-(void)otherMouseUp:(NSEvent *)e{if(e.buttonNumber!=2 || !keymapWheelToggle())runtime_mouse_button((int)e.buttonNumber,0);}
+ -(void)setCursorAutoHideEnabled:(BOOL)enabled{
+  self.cursorAutoHideActive=enabled;
+  [self.cursorHideTimer invalidate];self.cursorHideTimer=nil;
+@@ -421,7 +434,7 @@ -(void)setCursorAutoHideEnabled:(BOOL)enabled{
+ }
+ @end
+ static void front_mouse_update(void){   /* main thread; also runtime/gamepad.m's hook when mouse mode changes */
+- BOOL want=window&&runtime_mouse_enabled()&&window.isKeyWindow&&!textEntryOpen&&!settingsOpen;
++ BOOL want=window&&runtime_mouse_enabled()&&window.isKeyWindow&&!textEntryOpen&&!settingsOpen&&!mouseReleased&&!cheatMenuOpen;
+  if(want==mouseHeld)return;
+  mouseHeld=want;
+  if(want){
+@@ -429,7 +442,7 @@ -(void)setCursorAutoHideEnabled:(BOOL)enabled{
+   CGWarpMouseCursorPosition(CGPointMake(NSMidX(f),top-NSMidY(f)));   /* clicks land in the window */
+   CGAssociateMouseAndMouseCursorPosition(false);[NSCursor hide];window.acceptsMouseMovedEvents=YES;
+  }else{
+-  CGAssociateMouseAndMouseCursorPosition(true);[NSCursor unhide];runtime_mouse_release();
++  wheelLatch=NO;CGAssociateMouseAndMouseCursorPosition(true);[NSCursor unhide];runtime_mouse_release();
+   window.acceptsMouseMovedEvents=((TOTKInputView *)window.contentView).cursorAutoHideActive;
+  }
+  fprintf(stderr,"[totk] mouse %s\n",want?"held by the window (the settings panel, key 1, or Command-Tab lets it go)":"let go");
+@@ -649,7 +662,7 @@ void runtime_front_resize_aspect(double ratio){
+ @interface TOTKWindowDelegate:NSObject<NSWindowDelegate>
+ @end
+ @implementation TOTKWindowDelegate
+--(void)windowDidBecomeKey:(NSNotification *)n{(void)n;front_playtime_tick(NO);atomic_store(&focused,1);runtime_gamepad_focus(1);if(window.styleMask&NSWindowStyleMaskFullScreen)[(TOTKInputView *)window.contentView setCursorAutoHideEnabled:YES];runtime_oe_push_message(15);front_mouse_update();fprintf(stderr,"[totk] window gained focus\n");front_sr_window();}
++-(void)windowDidBecomeKey:(NSNotification *)n{(void)n;mouseReleased=NO;front_playtime_tick(NO);atomic_store(&focused,1);runtime_gamepad_focus(1);if(window.styleMask&NSWindowStyleMaskFullScreen)[(TOTKInputView *)window.contentView setCursorAutoHideEnabled:YES];runtime_oe_push_message(15);front_mouse_update();fprintf(stderr,"[totk] window gained focus\n");front_sr_window();}
+ -(void)windowDidResignKey:(NSNotification *)n{(void)n;front_playtime_tick(YES);atomic_store(&focused,0);[(TOTKInputView *)window.contentView setCursorAutoHideEnabled:NO];front_mouse_update();runtime_gamepad_focus(0);runtime_input_clear_window();runtime_oe_push_message(15);fprintf(stderr,"[totk] window lost focus\n");front_sr_window();}
+ /* The process ends with the window. Save writes go straight to the files (runtime/fs_host.c), so a close in the middle of a
+    save waits (up to 15 s, the window already gone) until the game has written and committed it (runtime_fs_save_busy). */
+@@ -723,6 +736,7 @@ -(void)toggleFullscreen:(id)sender;
+ -(void)chooseFrameLimit:(NSMenuItem *)sender;
+ @end
+ @implementation TOTKMenuActions
++-(void)openLongshotCheats:(id)sender{(void)sender;longshot_show_cheats();}
+ -(void)openSettings:(id)sender{(void)sender;settings_show(1);}
+ -(void)toggleFullscreen:(id)sender{(void)sender;[window toggleFullScreen:nil];}
+ -(void)chooseFrameLimit:(NSMenuItem *)sender{
+@@ -747,9 +761,14 @@ static void front_install_menu(void){
+  NSMenu *menu=[NSMenu new],*appMenu=[[NSMenu alloc] initWithTitle:@GAME_NAME];
+  NSMenuItem *appItem=[[NSMenuItem alloc] initWithTitle:@GAME_NAME action:nil keyEquivalent:@""];
+  appItem.submenu=appMenu;[menu addItem:appItem];
++ NSMenuItem *about=[appMenu addItemWithTitle:@"About Tears of the Kingdom" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
++ about.target=NSApp;
++ [appMenu addItem:NSMenuItem.separatorItem];
+  NSMenuItem *settings=[[NSMenuItem alloc] initWithTitle:@(TOTK_UI("设置…","Settings…")) action:@selector(openSettings:) keyEquivalent:@","];
+  settings.keyEquivalentModifierMask=NSEventModifierFlagCommand;settings.target=menuActions;[appMenu addItem:settings];
+  [appMenu addItem:NSMenuItem.separatorItem];
++ NSMenuItem *cheats=[appMenu addItemWithTitle:@"Longshot Cheats…" action:@selector(openLongshotCheats:) keyEquivalent:@""];
++ cheats.target=menuActions;
+  front_menu_cloud_add(appMenu);
+  NSMenuItem *quit=[[NSMenuItem alloc] initWithTitle:@(TOTK_UI("退出 " GAME_NAME,"Quit " GAME_NAME)) action:@selector(performClose:) keyEquivalent:@"q"];
+  quit.keyEquivalentModifierMask=NSEventModifierFlagCommand;quit.target=window;[appMenu addItem:quit];
+@@ -879,7 +898,7 @@ corners by the present encoder (gfx/nvn/fps_overlay.c). The box sits under the o
+ #ifdef GAME_INBOX_ID   /* game_version.h names Breath of the Wild, Bananza and Pokopia; Tears of the Kingdom otherwise */
+   mng_active_start(@GAME_INBOX_ID, mng_active_version());
+ #else
+-  mng_active_start(@"totk", mng_active_version());
++  /* Longshot does not report activity to MacNativeGames. */
+ #endif
+ #if defined(TOTK_SCREENSHOT_WINDOW)
+   totk_screenshot_shared=totk_shot_queue;totk_shot_start();   /* 截图分享 (shot_upload.h): off unless the player turned it on */
+diff --git a/games/totk/runtime/input.c b/games/totk/runtime/input.c
+index 554447e..895d1d3 100644
+--- a/games/totk/runtime/input.c
++++ b/games/totk/runtime/input.c
+@@ -88,7 +88,7 @@ enum { KEY_SETTINGS = KEYMAP_SETTINGS_KEY };
+ /* zeldaVR: P (Mac key code 35) switches VR between first and third person (user 2026-11-01: "添加 一个按钮 ... 切换 第一人称和
+    第三人称", P chosen: V is the game's R3); the same switch as the settings panel's row (gfx/nvn/totk_vr.m). Only with VR
+    on; P is in no default layout. */
+-enum { KEY_VR_VIEW = 35, KEY_VR_RECENTER = 31 };
++enum { KEY_VR_VIEW = 96, KEY_VR_RECENTER = 31 };
+ extern int vr_first_person(void) __attribute__((weak_import));
+ extern void vr_set_first_person(int on) __attribute__((weak_import));
+ extern void vr_recenter(void) __attribute__((weak_import));
+@@ -176,6 +176,10 @@ static int pad_states(NpadState *out,int max,const uint32_t *id,uint32_t want_st
+  if(abs(pad.rx)>abs(state.rx))state.rx=pad.rx;if(abs(pad.ry)>abs(state.ry))state.ry=pad.ry;
+  if(runtime_vr_stick_pitch_locked())state.ry=0;   /* zeldaVR: up / down is the headset's (game_patches_v143.c) */
+  input_tape(&state.buttons,&state.lx,&state.ly,&state.rx,&state.ry);   /* TOTK_INPUT_RECORD / TOTK_INPUT_REPLAY (input_tape.h): the pad in use only, so a read of another id in the same frame neither adds a line of zeros to the recording nor takes the route in a replay */
++#ifdef TOTK_GAME_V143
++ extern void longshot_sample_jump(uint64_t buttons);
++ longshot_sample_jump(state.buttons);
++#endif
+  }*out=state;pthread_mutex_unlock(&inputLock);return 1;}
+ static int disconnected_states(NpadState *out,int max,const uint32_t *id){if(id)input_log("joy-con state",*id);if(max<=0)return 0;if(!out)runtime_fail("controller output pointer");pthread_mutex_lock(&inputLock);*out=(NpadState){.sampling=++sample};pthread_mutex_unlock(&inputLock);return 1;}
+ static void hold_type(int type){if(type<0||type>1)runtime_fail("invalid joy hold type");holdType=type;(void)holdType;}
+diff --git a/games/totk/runtime/keyboard_map.h b/games/totk/runtime/keyboard_map.h
+index 50d4b36..20b1ed1 100644
+--- a/games/totk/runtime/keyboard_map.h
++++ b/games/totk/runtime/keyboard_map.h
+@@ -2,21 +2,8 @@
+    right stick (the camera) -- is driven by up to two inputs. An input is a Mac key (virtual key code 0-127: the key's
+    physical position, named after a US layout) or a mouse button (mouse mode, runtime/gamepad.m: 128 left, 129 right, 130
+    middle (the wheel click), 131 and 132 the side buttons). One input drives at most one action.
+-   The default (PR #1210) keeps the left hand on the keyboard and the right hand on the mouse: W A S D move, E or
+-   Return confirms (A), Shift or Backspace cancels and sprints (B), Space jumps (X), Q or the wheel click locks on (ZL),
+-   F uses the ability (L), R throws (R), Control or C crouches (L3), V looks (R3), Esc opens the game's menu (+), Tab or
+-   M the map (-), 2 3 4 5 the d-pad (left, up, right, down); the left button attacks (Y) and the right button draws the
+-   bow (ZR). The arrow keys turn the camera for a keyboard without a mouse, G attacks and Option draws the bow there.
+-   Key 1 opens the settings panel (runtime/input.c) and is never part of a layout; Command, Caps Lock and fn are not
+-   offered either (Command-Q and Command-Tab stay the system's).
+-   One action is no Switch input: screenshot (user 2026-11-11: "截图键 ... 默认p键"), P by default, takes the capture
+-   button's picture (runtime/input.c -> gamepad.m runtime_capture_press -> screenshot.h); keymap_apply gives it nothing,
+-   so its inputs never reach the game.
+-   The bow, as the controller layout's "zr aim" (controller_map.h): while an input of ZR is held, an input of Y shoots
+-   (ZR let go) instead of attacking, so the right button draws and a left click looses the arrow.
+-   Rotating (Tears of the Kingdom's Ultrahand turns what it holds with R and the d-pad): while the mouse turns the camera
+-   (mouse mode) and an input of R is held, the camera inputs (the arrow keys) drive the d-pad in their direction instead,
+-   so R with the arrows rotates; without mouse mode they keep turning the camera, which aims a throw.
++   Longshot binds Space to jump, Q/P to L/R, 1/right click to ZL, minus/wheel click to ZR,
++   F/left click to Y, and arrows to the D-pad. F1 opens settings and keypad 5 opens cheats.
+    A layout file (keyboard.txt next to controls.txt, written by the settings panel) has one "action = input [input]"
+    line per action; "none" leaves an action without input; '#' starts a comment; names are case-insensitive; actions not
+    given keep the default, minus the inputs the file gives to other actions.
+@@ -30,7 +17,7 @@
+ 
+ enum {
+     KEYMAP_KEYS = 128, KEYMAP_MOUSE_FIRST = 128, KEYMAP_MOUSE_BUTTONS = 5, KEYMAP_INPUTS = 133, KEYMAP_NONE = 255,
+-    KEYMAP_SLOTS = 2, KEYMAP_SETTINGS_KEY = 18,
++    KEYMAP_SLOTS = 2, KEYMAP_SETTINGS_KEY = 122, KEYMAP_CHEATS_KEY = 87,
+     /* Actions 0-15 are FullKey button bits; the rest are stick directions. */
+     KEYMAP_A = 0, KEYMAP_B, KEYMAP_X, KEYMAP_Y, KEYMAP_LSTICK, KEYMAP_RSTICK, KEYMAP_L, KEYMAP_R, KEYMAP_ZL, KEYMAP_ZR,
+     KEYMAP_PLUS, KEYMAP_MINUS, KEYMAP_DLEFT, KEYMAP_DUP, KEYMAP_DRIGHT, KEYMAP_DDOWN, KEYMAP_SWITCH_BUTTONS,
+@@ -90,7 +77,7 @@ static inline const KeyMapInput *keymap_input_find(int input) {
+ static inline const char *keymap_input_name(int input) { const KeyMapInput *k = keymap_input_find(input); return k ? k->name : NULL; }
+ static inline const char *keymap_input_label(int input) { const KeyMapInput *k = keymap_input_find(input); return k ? k->label : NULL; }
+ /* 1: a layout may use this input (a named key other than key 1, or a mouse button). */
+-static inline int keymap_bindable(int input) { return input != KEYMAP_SETTINGS_KEY && keymap_input_find(input) != NULL; }
++static inline int keymap_bindable(int input) { return input != KEYMAP_SETTINGS_KEY && input != KEYMAP_CHEATS_KEY && keymap_input_find(input) != NULL; }
+ 
+ static inline int keymap_word_index(int (*name_of)(int, const char *, size_t), int count, const char *s, size_t n) {
+     for (int i = 0; i < count; i++) if (name_of(i, s, n)) return i;
+@@ -114,28 +101,28 @@ static inline void keymap_default(KeyMap *m) {
+     KEYMAP_SET(KEYMAP_A, 14, 36);                        /* E, Return: confirm, talk, pick up */
+     KEYMAP_SET(KEYMAP_B, 56, 51);                        /* Shift, Backspace: cancel, sprint */
+     KEYMAP_SET(KEYMAP_X, 49, KEYMAP_NONE);               /* Space: jump */
+-    KEYMAP_SET(KEYMAP_Y, KEYMAP_MOUSE_FIRST + 0, 5);     /* left click, G: attack */
++    KEYMAP_SET(KEYMAP_Y, 128, 3);
+     KEYMAP_SET(KEYMAP_LSTICK, 59, 8);                    /* Control, C: crouch */
+     KEYMAP_SET(KEYMAP_RSTICK, 9, KEYMAP_NONE);           /* V: look */
+-    KEYMAP_SET(KEYMAP_L, 3, KEYMAP_NONE);                /* F: ability */
+-    KEYMAP_SET(KEYMAP_R, 15, KEYMAP_NONE);               /* R: throw */
+-    KEYMAP_SET(KEYMAP_ZL, 12, KEYMAP_MOUSE_FIRST + 2);   /* Q, wheel click: lock on, shield */
+-    KEYMAP_SET(KEYMAP_ZR, KEYMAP_MOUSE_FIRST + 1, 58);   /* right click, Option: bow */
++    KEYMAP_SET(KEYMAP_L, 12, KEYMAP_NONE);
++    KEYMAP_SET(KEYMAP_R, 35, KEYMAP_NONE);
++    KEYMAP_SET(KEYMAP_ZL, 18, 129);
++    KEYMAP_SET(KEYMAP_ZR, 27, 130);
+     KEYMAP_SET(KEYMAP_PLUS, 53, 34);                     /* Esc, I: the game's menu */
+     KEYMAP_SET(KEYMAP_MINUS, 48, 46);                    /* Tab, M: map */
+-    KEYMAP_SET(KEYMAP_DLEFT, 19, KEYMAP_NONE);           /* 2 3 4 5: d-pad left, up, right, down */
+-    KEYMAP_SET(KEYMAP_DUP, 20, KEYMAP_NONE);
+-    KEYMAP_SET(KEYMAP_DRIGHT, 21, KEYMAP_NONE);
+-    KEYMAP_SET(KEYMAP_DDOWN, 23, KEYMAP_NONE);
++    KEYMAP_SET(KEYMAP_DLEFT, 123, KEYMAP_NONE);
++    KEYMAP_SET(KEYMAP_DUP, 126, KEYMAP_NONE);
++    KEYMAP_SET(KEYMAP_DRIGHT, 124, KEYMAP_NONE);
++    KEYMAP_SET(KEYMAP_DDOWN, 125, KEYMAP_NONE);
+     KEYMAP_SET(KEYMAP_MOVE_UP, 13, KEYMAP_NONE);         /* W A S D */
+     KEYMAP_SET(KEYMAP_MOVE_DOWN, 1, KEYMAP_NONE);
+     KEYMAP_SET(KEYMAP_MOVE_LEFT, 0, KEYMAP_NONE);
+     KEYMAP_SET(KEYMAP_MOVE_RIGHT, 2, KEYMAP_NONE);
+-    KEYMAP_SET(KEYMAP_CAMERA_UP, 126, KEYMAP_NONE);      /* the arrow keys */
+-    KEYMAP_SET(KEYMAP_CAMERA_DOWN, 125, KEYMAP_NONE);
+-    KEYMAP_SET(KEYMAP_CAMERA_LEFT, 123, KEYMAP_NONE);
+-    KEYMAP_SET(KEYMAP_CAMERA_RIGHT, 124, KEYMAP_NONE);
+-    KEYMAP_SET(KEYMAP_SCREENSHOT, 35, KEYMAP_NONE);      /* P: screenshot */
++    KEYMAP_SET(KEYMAP_CAMERA_UP, 16, KEYMAP_NONE);
++    KEYMAP_SET(KEYMAP_CAMERA_DOWN, 5, KEYMAP_NONE);
++    KEYMAP_SET(KEYMAP_CAMERA_LEFT, 4, KEYMAP_NONE);
++    KEYMAP_SET(KEYMAP_CAMERA_RIGHT, 38, KEYMAP_NONE);
++    KEYMAP_SET(KEYMAP_SCREENSHOT, 97, KEYMAP_NONE);
+ #undef KEYMAP_SET
+ }
+ 
+@@ -202,7 +189,7 @@ static inline int keymap_parse(const char *text, KeyMap *m, const char **error)
+                 if (n == 4 && !strncasecmp(word, "none", 4)) { none = 1; continue; }
+                 int input = keymap_input_parse(word, n);
+                 if (input < 0) { *error = "unknown key or mouse button (letters, digits, space, return, escape, tab, backspace, shift, control, option, arrow_up ..., f1 ..., mouse_left, mouse_right, mouse_middle, mouse4, mouse5)"; return line; }
+-                if (input == KEYMAP_SETTINGS_KEY) { *error = "key 1 opens the settings panel"; return line; }
++                if (!keymap_bindable(input)) { *error = "F1 and keypad 5 are reserved"; return line; }
+                 for (int a = 0; a < KEYMAP_ACTIONS; a++)
+                     if (given[a] && (next.slot[a][0] == input || next.slot[a][1] == input)) { *error = "this input drives another action already"; return line; }
+                 if (slots[0] == input) { *error = "the same input twice"; return line; }
+@@ -230,7 +217,7 @@ static inline int keymap_parse(const char *text, KeyMap *m, const char **error)
+ /* The whole layout as a file keymap_parse reads back (every action, one line each); the length, or -1 when it does not fit. */
+ static inline int keymap_format(const KeyMap *m, char *out, size_t size) {
+     size_t used = 0;
+-    int n = snprintf(out, size, "# Keyboard and mouse layout, written by the settings panel (key 1). Delete this file for the default.\n"
++    int n = snprintf(out, size, "# Keyboard and mouse layout, written by the settings panel (F1). Delete this file for the default.\n"
+                                 "# action = input [second input]; none leaves the action without input.\n");
+     if (n < 0 || (size_t)n >= size) return -1;
+     used = (size_t)n;
+diff --git a/games/totk/runtime/loader.c b/games/totk/runtime/loader.c
+index fa6bec6..32fcbb5 100644
+--- a/games/totk/runtime/loader.c
++++ b/games/totk/runtime/loader.c
+@@ -239,7 +239,11 @@ static void map_module(Module *m,const char *dir) {
+  /* The main module gets one private, writable page after its rewritten image. The
+     real-time frame-step patch reads its two floats from this page via ADRP. */
+  m->size=page_up(m->file_size)+(!strcmp(m->name,"main")?0x4000:0);
+- m->base=mmap(NULL,m->size,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0);
++ size_t mapping_size=m->size;
++#if defined(TOTK_GAME_V143)
++ if(!strcmp(m->name,"main"))mapping_size+=0x4000;  /* Longshot immutable cheat dispatch page */
++#endif
++ m->base=mmap(NULL,mapping_size,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0);
+  need(m->base!=MAP_FAILED,"map module");need(fread(m->base,1,m->file_size,f)==m->file_size,"read image");fclose(f);
+  unsigned char digest[32];CC_SHA256(m->base,(CC_LONG)m->file_size,digest);char hex[65];
+  for(unsigned i=0;i<32;i++)snprintf(hex+i*2,3,"%02x",digest[i]);
+@@ -303,6 +307,9 @@ static void verify_identity(int negative) {
+  }
+  need(checked>0,"nnMain identity reference missing");
+ }
++#if defined(TOTK_GAME_V143) && !TARGET_OS_IPHONE
++#include "longshot_cheats.h"
++#endif
+ static void seal(Module *m) {
+  size_t rx=page_up(m->text_end),ro_end=m->data_off&~(size_t)0x3fff;
+  need(rx<=ro_end,"text/data overlap");
+@@ -643,6 +650,9 @@ int main(int argc,char **argv) {
+ #if !TARGET_OS_IPHONE
+  if(!strcmp(argv[2],"export-ios")){const char *out=getenv("TOTK_EXPORT_IOS");need(out!=NULL,"export-ios needs TOTK_EXPORT_IOS=<dir>");export_ios_text(argv[1],out);return 0;}
+  if(!strcmp(argv[2],"pipeline-archive"))return mtl_pipeline_archive_tool(argc-3,argv+3);   // packaging: the device's pipelines made on the Mac (ios/tools/build_ipa.py)
++#endif
++ #if defined(TOTK_GAME_V143) && !TARGET_OS_IPHONE
++ for(unsigned i=0;i<NM;i++)if(!strcmp(modules[i].name,"main"))longshot_install_cheats(&modules[i]);
+ #endif
+  verify_identity(!strcmp(argv[2],"probe-identity-negative"));
+  for(unsigned i=0;i<NM;i++){seal(&modules[i]);check_permissions(&modules[i]);}
+diff --git a/games/totk/runtime/runtime.h b/games/totk/runtime/runtime.h
+index dfee711..908ba5a 100644
+--- a/games/totk/runtime/runtime.h
++++ b/games/totk/runtime/runtime.h
+@@ -23,7 +23,7 @@ void runtime_cloud_save_changed(void);
+ void runtime_cloud_save_quit(void);   /* the Mac window closes (frontend.m): uploads what is not uploaded yet */
+ /* The Mac's chosen sync folder (TOTK_CLOUD_SAVE_FOLDER) lives in this defaults suite, not the app's own: the app menu
+    (frontend.m) and the launcher (app/launcher.m) may run in processes with different bundle identifiers. */
+-#define RUNTIME_SAVE_SYNC_DEFAULTS "org.macnativegames.save-sync"
++#define RUNTIME_SAVE_SYNC_DEFAULTS "dev.longshot.game.totk.save-sync"
+ void *runtime_symbol(const char *name);
+ void *runtime_override(const char *name);
+ void runtime_hle_stack_init(uint64_t tsd_offset);
+diff --git a/games/totk/third_party/d2r_gfx/gfx/nvn/hle_nvn.c b/games/totk/third_party/d2r_gfx/gfx/nvn/hle_nvn.c
+index 7768c1d..1df02d5 100644
+--- a/games/totk/third_party/d2r_gfx/gfx/nvn/hle_nvn.c
++++ b/games/totk/third_party/d2r_gfx/gfx/nvn/hle_nvn.c
+@@ -830,12 +830,20 @@ static void survey_wait_debug(const NVNsync *s) {
+     }
+     guest_chain("survey wait");
+ }
++/* Only the 1.4.3 Longshot runtime supplies the jump handler. It shares the game's existing safe point. */
++extern int longshot_frame_work_pending(void) __attribute__((weak_import));
++extern void longshot_frame_work(void) __attribute__((weak_import));
+ static void survey_after_wait(const NVNsync *s) {
+-    if (__builtin_expect(atomic_load_explicit(&runtime_survey_pending, memory_order_relaxed), 0)) {
+-        survey_wait_debug(s);
++    int survey = atomic_load_explicit(&runtime_survey_pending, memory_order_relaxed);
++    int work = longshot_frame_work_pending && longshot_frame_work_pending();
++    if (__builtin_expect(!!(survey || work), 0)) {
++        if (survey) survey_wait_debug(s);
+         uintptr_t at = g_game_sys ? *(const uintptr_t *)(uintptr_t)(g_game_sys + runtime_survey_sync[0]) : 0;
+         if (at && runtime_survey_sync[1] >= 0) at = *(const uintptr_t *)(at + runtime_survey_sync[1]);
+-        if (at && (uintptr_t)s == at) runtime_survey_tick(g_frame);
++        if (at && (uintptr_t)s == at) {
++            if (work) longshot_frame_work();
++            if (survey) runtime_survey_tick(g_frame);
++        }
+     }
+ }
+ /* TOTK_SYNC_CHAIN=<n>[:<from frame>] */
+diff --git a/games/totk/third_party/d2r_gfx/gfx/nvn/include/totk_fps_limit.h b/games/totk/third_party/d2r_gfx/gfx/nvn/include/totk_fps_limit.h
+index 4422396..73a6f09 100644
+--- a/games/totk/third_party/d2r_gfx/gfx/nvn/include/totk_fps_limit.h
++++ b/games/totk/third_party/d2r_gfx/gfx/nvn/include/totk_fps_limit.h
+@@ -1,7 +1,7 @@
+ /* Mac frame-lock choices shared by the panel, saved-setting validation and NVN. */
+ #pragma once
+ #include <stddef.h>
+-static const int totk_fps_limits[] = {0, 30, 40, 60, 72, 90, 120};
++static const int totk_fps_limits[] = {0, 30, 40, 60, 72, 90, 120, 144, 165, 240};
+ #define TOTK_FPS_LIMIT_COUNT (sizeof totk_fps_limits / sizeof *totk_fps_limits)
+ static inline int totk_fps_limit_valid(int fps) {
+     for (size_t i = 0; i < TOTK_FPS_LIMIT_COUNT; i++) if (totk_fps_limits[i] == fps) return 1;
+diff --git a/shared/runtime/gamepad_mouse.h b/shared/runtime/gamepad_mouse.h
+index 3179ec3..eaecef8 100644
+--- a/shared/runtime/gamepad_mouse.h
++++ b/shared/runtime/gamepad_mouse.h
+@@ -103,7 +103,7 @@ static void mouse_apply(int on) {   /* start or stop the ticks and the gyro take
+ 
+ static void load_mouse_mode(void) {
+     char path[4096], word[16] = {0};
+-    if (!setting_read("mouse.txt", word, sizeof word, path, sizeof path)) return;
++    if (!setting_read("mouse.txt", word, sizeof word, path, sizeof path)) strcpy(word, "on");
+     int on = !strcmp(word, "on\n") || !strcmp(word, "on");
+     if (!on && strcmp(word, "off\n") && strcmp(word, "off")) fprintf(stderr, "[totk-input] %s: not on or off; mouse mode off\n", path);
+     if (on != atomic_load(&mouseMode)) { atomic_store(&mouseMode, on); mouse_apply(on); }
+diff --git a/shared/runtime/input_file.h b/shared/runtime/input_file.h
+index ed47f45..89f96c3 100644
+--- a/shared/runtime/input_file.h
++++ b/shared/runtime/input_file.h
+@@ -72,6 +72,14 @@ static void *input_file(void *arg) {
+         runtime_slot_activity(0);   /* any command keeps an agent's game open (a line the reader refuses ends the game) */
+         if (runtime_survey_command(line)) continue;
+         if (input_game_command(line)) continue;
++#ifdef TOTK_GAME_V143
++        if (!strncmp(line, "equipment ", 10)) {
++            extern int longshot_test_gear(const char *);
++            char actor[80];
++            if (sscanf(line + 10, "%79s", actor) == 1) longshot_test_gear(actor);
++            continue;
++        }
++#endif
+         unsigned code, ms; int used = 0;
+         if (sscanf(line, "down %u %n", &code, &used) == 1 && used && !line[used] && code < 128) {
+             fprintf(stderr,"[totk-input] file: key %u down\n",code);runtime_input_key_synthetic(code,1);
+diff --git a/shared/runtime/settings_panel.h b/shared/runtime/settings_panel.h
+index 4c602df..f9357b4 100644
+--- a/shared/runtime/settings_panel.h
++++ b/shared/runtime/settings_panel.h
+@@ -1038,7 +1038,7 @@ static void settings_footer_note(NSString *text, BOOL bad) { (void)bad; [setting
+  for(TOTKBindingButton *box in self.bindingButtons){
+   BOOL waiting=box==self.capturing;int action=box.gameAction;
+   NSString *text=waiting?(box.slot==2?settings_text("请按手柄按钮…","Press a button…"):settings_text("请按键…","Press a key…")):
+-   action==SETTINGS_BIND_PANEL?(box.slot==0?@"1":box.slot==1?@"—":settings_panel_pad_text(family)):
++   action==SETTINGS_BIND_PANEL?(box.slot==0?@(keymap_input_name(KEYMAP_SETTINGS_KEY)):box.slot==1?@"—":settings_panel_pad_text(family)):
+    action==KEYMAP_SCREENSHOT&&box.slot==2?settings_shot_pad_text(family):
+    box.slot<2?settings_input_text(keys.slot[action][box.slot]):settings_pad_text(action,map,family);
+   NSColor *color=waiting?NSColor.blackColor:box.enabled?[NSColor colorWithCalibratedWhite:0.95 alpha:1]:[NSColor colorWithCalibratedWhite:0.55 alpha:1];

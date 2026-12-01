@@ -3,6 +3,8 @@
 The native Apple silicon game and its Metal renderer are in the [native source tree](native).
 The original launcher and its build tools are also available.
 
+The [Tears of the Kingdom preview](native/totk/README.md) adds a two-game library, native Metal rendering, Longshot controls and a live cheat menu for TotK 1.4.3.
+
 ## Native game
 
 Download the Mac installer and checksum from the [latest stable release](https://github.com/ikarolaborda/longshot-mac/releases/latest), unzip the installer, and open it. Choose your existing macOS Longshot game build when prompted. The installer builds from a private copy of your files, prepares Metal shaders for your GPU, and installs `Longshot.app` in Applications. Keep the original build folder for future updates.
