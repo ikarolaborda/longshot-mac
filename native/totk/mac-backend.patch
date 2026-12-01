@@ -403,7 +403,7 @@ index 50d4b36..20b1ed1 100644
      if (n < 0 || (size_t)n >= size) return -1;
      used = (size_t)n;
 diff --git a/games/totk/runtime/loader.c b/games/totk/runtime/loader.c
-index fa6bec6..32fcbb5 100644
+index fa6bec6..f63a07e 100644
 --- a/games/totk/runtime/loader.c
 +++ b/games/totk/runtime/loader.c
 @@ -239,7 +239,11 @@ static void map_module(Module *m,const char *dir) {
@@ -429,7 +429,56 @@ index fa6bec6..32fcbb5 100644
  static void seal(Module *m) {
   size_t rx=page_up(m->text_end),ro_end=m->data_off&~(size_t)0x3fff;
   need(rx<=ro_end,"text/data overlap");
-@@ -643,6 +650,9 @@ int main(int argc,char **argv) {
+@@ -531,7 +538,29 @@ static void *probe_thread(void *unused) {
+  for(unsigned i=0;i<1000;i++){uint64_t current=fn();need(current>=previous&&current>0,"cross-module clock result");previous=current;}
+  thread_cleanup();return NULL;
+ }
++uintptr_t runtime_frame_controller_return_pc(int *legacy_work_layout) {
++ *legacy_work_layout = 0;
++#if defined(GAME_BOTW) || defined(GAME_NS2)
++ return 0;
++#else
++ #if !defined(TOTK_GAME_V143)
++ *legacy_work_layout = 1;
++ #endif
++ /* The verified 1.4.3 frame controller saves x19 at the same stack offset.
++    Its frame-end fence also services player actions when the survey is disabled. */
++ return (uintptr_t)modules[0].base + GAME_ADDR(0x8f6cbc);
++#endif
++}
+ static void probe(void) {
++#ifdef TOTK_GAME_V143
++ int legacy_work_layout;
++ uintptr_t pc = runtime_frame_controller_return_pc(&legacy_work_layout);
++ need(pc == (uintptr_t)modules[0].base + GAME_ADDR(0x8f6cbc) && !legacy_work_layout,
++      "player actions require the 1.4.3 frame controller during a normal launch");
++ uint32_t call;
++ memcpy(&call, (const void *)(pc - sizeof call), sizeof call);
++ need(call == 0xd63f0100, "1.4.3 frame controller return must follow BLR X8");
++#endif
+  uintptr_t slot;memcpy(&slot,modules[0].base+PROBE_SLOT,8);
+  need(slot==(uintptr_t)required("_ZN2nn2os13GetSystemTickEv"),"main PLT GOT resolution");
+  pthread_t threads[4];for(unsigned i=0;i<4;i++)need(pthread_create(&threads[i],NULL,probe_thread,NULL)==0,"probe thread");
+@@ -544,18 +573,6 @@ int runtime_module_offset(uint64_t pc,const char **name,uint64_t *off) {
+  for(unsigned i=0;i<NM;i++)if(pc>=(uintptr_t)modules[i].base&&pc<(uintptr_t)modules[i].base+modules[i].size){*name=modules[i].name;*off=pc-(uintptr_t)modules[i].base;return 1;}
+  return 0;
+ }
+-uintptr_t runtime_frame_controller_return_pc(void) {
+-#if defined(GAME_BOTW) || defined(GAME_NS2)
+- return 0; /* no survey on Breath of the Wild or a Switch 2 game */
+-#elif defined(TOTK_GAME_V143)
+- /* The older graphics diagnostic reads the pre-1.4 controller layout. The survey only needs the system object (caller's x19
+-    at x29 + 0x38, same frame as 1.2.1) for its frame-end fence, so 1.4.3 finds it only while TOTK_SURVEY is on. */
+- const char *survey=getenv("TOTK_SURVEY");
+- return survey&&!strcmp(survey,"1")?(uintptr_t)modules[0].base+GAME_ADDR(0x8f6cbc):0;
+-#else
+- return (uintptr_t)modules[0].base + GAME_ADDR(0x8f6cbc);
+-#endif
+-}
+ uint64_t runtime_image_bytes(void) { uint64_t total=0;for(unsigned i=0;i<NM;i++)total+=modules[i].key_off;return page_up(total); }
+ static void loader_ready(void) { fprintf(stderr,"[totk] rtld callback: modules linked\n"); }
+ static void module_inits(void) {
+@@ -643,6 +660,9 @@ int main(int argc,char **argv) {
  #if !TARGET_OS_IPHONE
   if(!strcmp(argv[2],"export-ios")){const char *out=getenv("TOTK_EXPORT_IOS");need(out!=NULL,"export-ios needs TOTK_EXPORT_IOS=<dir>");export_ios_text(argv[1],out);return 0;}
   if(!strcmp(argv[2],"pipeline-archive"))return mtl_pipeline_archive_tool(argc-3,argv+3);   // packaging: the device's pipelines made on the Mac (ios/tools/build_ipa.py)
@@ -453,10 +502,33 @@ index dfee711..908ba5a 100644
  void *runtime_override(const char *name);
  void runtime_hle_stack_init(uint64_t tsd_offset);
 diff --git a/games/totk/third_party/d2r_gfx/gfx/nvn/hle_nvn.c b/games/totk/third_party/d2r_gfx/gfx/nvn/hle_nvn.c
-index 7768c1d..1df02d5 100644
+index 7768c1d..4273d92 100644
 --- a/games/totk/third_party/d2r_gfx/gfx/nvn/hle_nvn.c
 +++ b/games/totk/third_party/d2r_gfx/gfx/nvn/hle_nvn.c
-@@ -830,12 +830,20 @@ static void survey_wait_debug(const NVNsync *s) {
+@@ -808,7 +808,9 @@ static void qtrace(const char *what, const void *q, long a, long b) {
+     if (!nf || (long)g_frame < f0 || (long)g_frame >= f0 + nf) return;
+     LOG("[qtrace] F%llu %s q=%p %ld %ld", (unsigned long long)g_frame, what, q, a, b);
+ }
+-static uint64_t g_game_sys;
++/* Frame-end sync layout is versioned by runtime_survey_sync. The old work counters use a separate layout. */
++static _Atomic uint64_t g_frame_sys;
++static uint64_t g_game_sys;  /* only populated for the legacy work counters and framewait switch */
+ extern _Atomic int runtime_survey_pending;
+ extern void runtime_survey_tick(uint64_t frame);
+ extern const int32_t runtime_survey_sync[2];
+@@ -821,21 +823,31 @@ static void survey_wait_debug(const NVNsync *s) {
+     if (!on || atomic_fetch_sub(&left, 1) <= 0) return;
+     uint64_t sv = (uintptr_t)s, tid = 0; pthread_threadid_np(NULL, &tid);
+     LOG("[survey] wait sync=%p frame=%llu thread=%llu", (const void *)s, (unsigned long long)g_frame, (unsigned long long)tid);
+-    for (uint64_t o = 0; g_game_sys && o < 0x800; o += 8) {
++    uint64_t sys = atomic_load(&g_frame_sys);
++    for (uint64_t o = 0; sys && o < 0x800; o += 8) {
+         uint64_t q;
+-        if (!vm_read8(g_game_sys + o, &q) || !q) continue;
++        if (!vm_read8(sys + o, &q) || !q) continue;
+         if (q == sv) LOG("[survey]   = *(sys+%#llx)", (unsigned long long)o);
+         if (sv >= q && sv - q < 0x800) LOG("[survey]   = *(sys+%#llx)+%#llx", (unsigned long long)o, (unsigned long long)(sv - q));
+         for (uint64_t o2 = 0; o2 < 0x800; o2 += 8) { uint64_t r; if (vm_read8(q + o2, &r) && r == sv) LOG("[survey]   = *(*(sys+%#llx)+%#llx)", (unsigned long long)o, (unsigned long long)o2); }
      }
      guest_chain("survey wait");
  }
@@ -466,11 +538,13 @@ index 7768c1d..1df02d5 100644
  static void survey_after_wait(const NVNsync *s) {
 -    if (__builtin_expect(atomic_load_explicit(&runtime_survey_pending, memory_order_relaxed), 0)) {
 -        survey_wait_debug(s);
+-        uintptr_t at = g_game_sys ? *(const uintptr_t *)(uintptr_t)(g_game_sys + runtime_survey_sync[0]) : 0;
 +    int survey = atomic_load_explicit(&runtime_survey_pending, memory_order_relaxed);
 +    int work = longshot_frame_work_pending && longshot_frame_work_pending();
 +    if (__builtin_expect(!!(survey || work), 0)) {
 +        if (survey) survey_wait_debug(s);
-         uintptr_t at = g_game_sys ? *(const uintptr_t *)(uintptr_t)(g_game_sys + runtime_survey_sync[0]) : 0;
++        uintptr_t sys = atomic_load_explicit(&g_frame_sys, memory_order_acquire);
++        uintptr_t at = sys ? *(const uintptr_t *)(sys + runtime_survey_sync[0]) : 0;
          if (at && runtime_survey_sync[1] >= 0) at = *(const uintptr_t *)(at + runtime_survey_sync[1]);
 -        if (at && (uintptr_t)s == at) runtime_survey_tick(g_frame);
 +        if (at && (uintptr_t)s == at) {
@@ -480,6 +554,42 @@ index 7768c1d..1df02d5 100644
      }
  }
  /* TOTK_SYNC_CHAIN=<n>[:<from frame>] */
+@@ -3014,13 +3026,23 @@ NVN(nvnWindowInitialize, NVNboolean, NVNwindow *w, const NVNwindowBuilder *b) {
+    x29 + 0x38), so it is picked up here, and every frame's +0x118 is reported with the controller state (game_work_tick). */
+ static int dcmp(const void *a, const void *b);
+ static int vm_read8(uint64_t a, uint64_t *out) { vm_size_t got = 0; return a && !(a & 7) && vm_read_overwrite(mach_task_self(), (vm_address_t)a, 8, (vm_address_t)out, &got) == KERN_SUCCESS && got == 8; }
+-extern uintptr_t runtime_frame_controller_return_pc(void);
++extern uintptr_t runtime_frame_controller_return_pc(int *legacy_work_layout);
+ static void find_game_sys(void) {
+-    uintptr_t controller_return = runtime_frame_controller_return_pc();
++    int legacy_work_layout;
++    uintptr_t controller_return = runtime_frame_controller_return_pc(&legacy_work_layout);
++    if (!controller_return) return;
+     uint64_t fp = (uint64_t)(uintptr_t)__builtin_frame_address(0);
+     for (int i = 0; i < 24 && fp && !(fp & 7); i++) {
+         uint64_t f0, f1; if (!vm_read8(fp, &f0) || !vm_read8(fp + 8, &f1)) return;
+-        if (f1 == controller_return) { uint64_t sys = 0; if (vm_read8(f0 + 0x38, &sys) && sys) { g_game_sys = sys; LOG("[nvn] 游戏系统对象 %#llx（出图间隔控制器的帧里取得）", (unsigned long long)sys); } return; }
++        if (f1 == controller_return) {
++            uint64_t sys;
++            if (vm_read8(f0 + 0x38, &sys) && sys) {
++                if (legacy_work_layout) g_game_sys = sys;
++                atomic_store_explicit(&g_frame_sys, sys, memory_order_release);
++                LOG("[nvn] found game frame controller %#llx", (unsigned long long)sys);
++            }
++            return;
++        }
+         if (f0 == fp) return; fp = f0;
+     }
+ }
+@@ -3047,7 +3069,7 @@ void nvn_set_framewait(int on) {
+     *(volatile uint8_t *)(uintptr_t)(g_game_sys + 0x224) = on ? 1 : 2;
+     LOG("[flag] framewait = %d（写 +0x224 = %d）", on, on ? 1 : 2);
+ }
+-NVN(nvnWindowSetPresentInterval, void, NVNwindow *w, int v) { if (((win_t *)w)->interval != v) LOG("[nvn] 游戏设出图间隔 %d → %d", ((win_t *)w)->interval, v); ((win_t *)w)->interval = v; if (!g_game_sys) find_game_sys(); }
++NVN(nvnWindowSetPresentInterval, void, NVNwindow *w, int v) { if (((win_t *)w)->interval != v) LOG("[nvn] 游戏设出图间隔 %d → %d", ((win_t *)w)->interval, v); ((win_t *)w)->interval = v; if (!atomic_load_explicit(&g_frame_sys, memory_order_relaxed)) find_game_sys(); }
+ NVN(nvnWindowSetCrop, void, NVNwindow *w, int x, int y, int ww, int hh) {
+     win_t *o = (win_t *)w; int v[4] = {x, y, ww, hh};
+     if (memcmp(o->crop, v, sizeof v)) { LOG("[nvn] WindowCrop %d,%d %dx%d", x, y, ww, hh); if (getenv("TOTK_SIZE_CHAIN")) guest_chain("window crop"); }
 diff --git a/games/totk/third_party/d2r_gfx/gfx/nvn/include/totk_fps_limit.h b/games/totk/third_party/d2r_gfx/gfx/nvn/include/totk_fps_limit.h
 index 4422396..73a6f09 100644
 --- a/games/totk/third_party/d2r_gfx/gfx/nvn/include/totk_fps_limit.h
