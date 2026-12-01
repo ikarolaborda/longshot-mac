@@ -1,3 +1,11 @@
+## New in v3.2.0-mac.12
+
+In Tears of the Kingdom, press M to open World Maps. You can view the Sky, Surface, Depths, and 22 dungeon and castle floors before Link receives the Purah Pad. After Link receives the Purah Pad, press Tab to open it for quests and fast travel.
+
+The minimap follows Link and switches layers as he travels. It starts on. To hide it, clear Always Show Minimap in the View menu. You can still earn tower maps and activate Lightroots during your adventure.
+
+To update an existing TotK installation, open Longshot-Mac-Installer and choose Tears of the Kingdom. The installer builds the maps from your local game files. [TotK controls and setup](https://github.com/ikarolaborda/longshot-mac/blob/v3.2.0-mac.12/native/totk/README.md)
+
 ## New in v3.2.0-mac.11
 
 Longshot now plays **Ocarina of Time** and **Tears of the Kingdom** from the same Mac app. If you have one game installed, it opens directly. If you have both, Longshot asks which one to play. The games keep separate saves.
