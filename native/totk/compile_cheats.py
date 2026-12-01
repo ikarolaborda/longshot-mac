@@ -163,6 +163,11 @@ def compile_table(toolchain, exefs, rewritten, pack, dest):
     entry = (0xa9ba7bfd, 0xa9016ffc, 0x910003fd, 0xa90267fa, 0xa9035ff8, 0xa90457f6, 0xa9054ff4)
     if entry != tuple(game.word(create + i*4) for i in range(len(entry))) or struct.unpack_from('<7I', image, create) != entry:
         raise ValueError("Unexpected 1.4.3 actor creation function")
+    layer_query = 0x401ad0
+    for address, word in ((layer_query, 0xd10183ff), (layer_query + 4, 0xa9037bfd), (0x2004428, 0x978ff5aa)):
+        if game.word(address) != word or struct.unpack_from('<I', image, address)[0] != word:
+            raise ValueError("Unexpected 1.4.3 map layer query")
+    table.append(f'#define LS_CALC_MAP_LAYER {layer_query}u')
     from equipment import catalog
     gear = catalog(rewritten.parents[2])
     if not gear:

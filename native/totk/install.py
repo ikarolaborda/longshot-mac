@@ -114,7 +114,8 @@ def build(base, update, keys, release=None):
     if applied.returncode:
         run("git", "-C", backend, "apply", "--check", patch)
         run("git", "-C", backend, "apply", patch)
-    for name in ("longshot_cheats.h", "longshot_cheat_menu.h", "longshot_jump.h", "longshot_armory.h"):
+    for name in ("longshot_cheats.h", "longshot_cheat_menu.h", "longshot_jump.h", "longshot_armory.h",
+                 "longshot_map_position.h", "longshot_maps.h"):
         shutil.copyfile(HERE/name, backend/"games/totk/runtime"/name)
     pack = cache / "277178B7DBA1B6D4.txt"
     if not pack.exists():
@@ -127,7 +128,7 @@ def build(base, update, keys, release=None):
         raise ValueError(f"Unexpected cheat definitions in {pack}")
     env = dict(os.environ, LONGSHOT_TOTK_COMPILER=str(HERE/"compile_cheats.py"),
                LONGSHOT_TOTK_RECOMP=str(recomp), LONGSHOT_TOTK_DEFINITIONS=str(pack),
-               LONGSHOT_TOTK_CREDITS=str(HERE/"Credits.rtf"))
+               LONGSHOT_TOTK_CREDITS=str(HERE/"Credits.rtf"), LONGSHOT_TOTK_MAP_BUILDER=str(HERE/"maps.py"))
     data = SUPPORT / "GameData"
     data.mkdir(exist_ok=True)
     title = SUPPORT / "Tears of the Kingdom.app"

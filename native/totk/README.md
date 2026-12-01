@@ -22,6 +22,8 @@ python3.14 native/totk/install.py "/path/to/base.xci" "/path/to/update.nsp" "/pa
 | Talk or confirm | E or Return |
 | Sprint or cancel | Shift or Backspace |
 | Open settings | F1 or Command-comma |
+| Open World Maps | M or View → World Maps |
+| Open the Purah Pad after receiving it | Tab |
 | Open cheats | Keypad 5 or the Longshot Cheats menu item |
 | Release the mouse | Option-§ |
 | Capture the mouse again | Click the game or press Option-§ again |
@@ -29,6 +31,8 @@ python3.14 native/totk/install.py "/path/to/base.xci" "/path/to/update.nsp" "/pa
 Open the **View** menu to select a frame limit. The game uses elapsed time for its simulation. A frame limit sets the maximum rate. The actual frame rate depends on the scene and the display.
 
 Press **keypad 5** to open 19 cheat switches. All switches start off. Multi-jump gives Link one more jump each time you press Jump in the air. Full wallet returns 999,999 rupees when the game reads the balance. Free shopping waives a purchase cost. The map switches show locations. Shrines and quests still use the game’s normal completion flags. The installation uses the 1.4.3 definitions from [MyNXCheats](https://github.com/Arch9SK7/MyNXCheats).
+
+World Maps shows the Sky, Surface, Depths and 22 dungeon or castle floors from your local game files. Select a layer or floor at the top. Use the zoom buttons or pinch to zoom, then scroll to pan. A yellow arrow marks Link on his current world layer. The north-up minimap follows Link during gameplay, including before he gets the Purah Pad. Toggle it under **View → Always Show Minimap**. Map display leaves exploration, fast travel and quest rewards under the game’s control.
 
 The player folder is `~/Library/Application Support/Longshot/TotK/Player`. It holds the profile, saves, control configuration and cheat choices. Use the same install command for an update.
 

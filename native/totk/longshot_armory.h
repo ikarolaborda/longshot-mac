@@ -65,12 +65,16 @@ static void ls_drop_equipment(void) {
                                       name, accepted & 1, result, created != 0);
 }
 
+#include "longshot_map_position.h"
+
 int longshot_frame_work_pending(void) {
     return atomic_load_explicit(&longshot_jump_requested, memory_order_relaxed) ||
-           atomic_load_explicit(&ls_drop_pending, memory_order_relaxed);
+           atomic_load_explicit(&ls_drop_pending, memory_order_relaxed) ||
+           atomic_load_explicit(&ls_map_pending, memory_order_relaxed);
 }
 
 void longshot_frame_work(void) {
+    ls_sample_map();
     if (atomic_exchange(&ls_drop_pending, 0)) ls_drop_equipment();
     if (atomic_load(&longshot_jump_requested)) longshot_frame_jump();
 }

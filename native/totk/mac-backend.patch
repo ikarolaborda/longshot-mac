@@ -1,5 +1,5 @@
 diff --git a/build_app.py b/build_app.py
-index acd2f30..b3e903d 100644
+index acd2f30..90d3ac9 100644
 --- a/build_app.py
 +++ b/build_app.py
 @@ -72,7 +72,7 @@ VERSIONS['botw190'] = BOTW190
@@ -41,11 +41,13 @@ index acd2f30..b3e903d 100644
      make_runtime(tree, version, logs, env)
      build_warm_tool(tree, logs, env)
      if game is not None and not (tree / 'build/AppIcon.icns').exists():   # the game's own icon from its control data; optional (none from a dump folder yet)
-@@ -2512,6 +2517,7 @@ def step_app(tree, out, logs, *, version="v0", game='totk', game_data='app', gam
+@@ -2512,6 +2517,9 @@ def step_app(tree, out, logs, *, version="v0", game='totk', game_data='app', gam
      if tmp.exists():
          remove_tree(tmp)
      res = tmp / 'Contents/Resources/totk'   # the launcher's game folder, for both games (app/launcher.m)
 +    clone(Path(os.environ['LONGSHOT_TOTK_CREDITS']), tmp/'Contents/Resources/Credits.rtf')
++    if game == 'totk' and version == 'v143':
++        run([tree/'.venv/bin/python', os.environ['LONGSHOT_TOTK_MAP_BUILDER'], tree, tmp/'Contents/Resources/LongshotMaps'], logs/'longshot-maps.log')
      files = app_modules(version) + [f'extracted/{version}/romfs/runtime-index.bin']   # romfs.bin: data_bundle
      for index in expected.get('aoc', {}):   # Only installed, verified expansion pass volumes.
          if not (tree / f'extracted/{version}/aoc/{index}/index.json').is_file():
@@ -140,7 +142,7 @@ index 2a0d114..bf415c4 100644
          //   named first: the uploads below send the board's id with the rows (totk_inbox_board_id)
          totk_inbox_start(contrib, @"mac");   // the player chose "Contribute shaders": sent while playing
 diff --git a/games/totk/runtime/frontend.m b/games/totk/runtime/frontend.m
-index 86e9565..bcfa5a1 100644
+index 86e9565..e98780e 100644
 --- a/games/totk/runtime/frontend.m
 +++ b/games/totk/runtime/frontend.m
 @@ -10,6 +10,7 @@
@@ -156,12 +158,12 @@ index 86e9565..bcfa5a1 100644
     movement to gamepad.m. It lets go when the window loses the keyboard (Command-Tab, a click elsewhere), during text
     entry, while the settings panel is open and when mouse mode goes off (front_mouse_update). */
 -static BOOL mouseHeld;
-+static BOOL mouseHeld, mouseReleased, wheelLatch, cheatMenuOpen;
++static BOOL mouseHeld, mouseReleased, wheelLatch, cheatMenuOpen, lsMapOpen;
 +static void longshot_show_cheats(void);
  static int textEntryOpen;
  static void front_mouse_update(void);
  int taa_enabled(void);   /* third_party/d2r_gfx/gfx/nvn/totk_taa.m: edge smoothing in the settings panel */
-@@ -361,6 +363,12 @@ static int front_modifier_down(NSEvent *e){
+@@ -361,6 +363,15 @@ static int front_modifier_down(NSEvent *e){
   if(!(f&shared))return 0;
   return f&pair?!!(f&side):1;
  }
@@ -171,15 +173,21 @@ index 86e9565..bcfa5a1 100644
 +    return keymap_action_of(&map, KEYMAP_MOUSE_FIRST+2, NULL) == KEYMAP_ZR;
 +}
 +#include "longshot_cheat_menu.h"
++#ifdef TOTK_GAME_V143
++#include "longshot_maps.h"
++#endif
  @interface TOTKInputView:NSView
  @property(strong) NSTimer *cursorHideTimer;
  @property BOOL cursorAutoHideActive;
-@@ -375,14 +383,19 @@ -(void)keyDown:(NSEvent *)e{
+@@ -375,14 +386,22 @@ -(void)keyDown:(NSEvent *)e{
   /* AppKit normally handles menu equivalents first. If a Command event reaches
      this view, offer it to the menu rather than turning its key into gameplay. */
   if(e.modifierFlags&NSEventModifierFlagCommand){[NSApp.mainMenu performKeyEquivalent:e];return;}
 - if(textEntryOpen)return;if(settingsOpen&&e.keyCode!=18){if(e.keyCode==53)settings_show(0);return;}runtime_input_key(e.keyCode,1);
 + if(textEntryOpen)return;
++#ifdef TOTK_GAME_V143
++ if(ls_map_key(e))return;
++#endif
 + if(!settingsOpen && e.keyCode==KEYMAP_CHEATS_KEY){if(!e.isARepeat)longshot_show_cheats();return;}
 + if(!settingsOpen && (e.modifierFlags & NSEventModifierFlagOption) && (e.keyCode==10 || e.keyCode==50)){
 +     if(!e.isARepeat){mouseReleased=!mouseReleased;front_mouse_update();}return;
@@ -196,7 +204,7 @@ index 86e9565..bcfa5a1 100644
   int down=front_modifier_down(e);if(down>=0&&(!(settingsOpen||textEntryOpen)||!down))runtime_input_key(e.keyCode,down);
  }
  /* The game has no mouse controls. In native full screen, keep the pointer out of the picture while idle, but show it again
-@@ -402,12 +415,12 @@ -(void)mouseMoved:(NSEvent *)e{
+@@ -402,12 +421,12 @@ -(void)mouseMoved:(NSEvent *)e{
  -(void)mouseDragged:(NSEvent *)e{if(mouseHeld)runtime_mouse_move(e.deltaX,e.deltaY);}
  -(void)rightMouseDragged:(NSEvent *)e{if(mouseHeld)runtime_mouse_move(e.deltaX,e.deltaY);}
  -(void)otherMouseDragged:(NSEvent *)e{if(mouseHeld)runtime_mouse_move(e.deltaX,e.deltaY);}
@@ -212,16 +220,16 @@ index 86e9565..bcfa5a1 100644
  -(void)setCursorAutoHideEnabled:(BOOL)enabled{
   self.cursorAutoHideActive=enabled;
   [self.cursorHideTimer invalidate];self.cursorHideTimer=nil;
-@@ -421,7 +434,7 @@ -(void)setCursorAutoHideEnabled:(BOOL)enabled{
+@@ -421,7 +440,7 @@ -(void)setCursorAutoHideEnabled:(BOOL)enabled{
  }
  @end
  static void front_mouse_update(void){   /* main thread; also runtime/gamepad.m's hook when mouse mode changes */
 - BOOL want=window&&runtime_mouse_enabled()&&window.isKeyWindow&&!textEntryOpen&&!settingsOpen;
-+ BOOL want=window&&runtime_mouse_enabled()&&window.isKeyWindow&&!textEntryOpen&&!settingsOpen&&!mouseReleased&&!cheatMenuOpen;
++ BOOL want=window&&runtime_mouse_enabled()&&window.isKeyWindow&&!textEntryOpen&&!settingsOpen&&!mouseReleased&&!cheatMenuOpen&&!lsMapOpen;
   if(want==mouseHeld)return;
   mouseHeld=want;
   if(want){
-@@ -429,7 +442,7 @@ -(void)setCursorAutoHideEnabled:(BOOL)enabled{
+@@ -429,7 +448,7 @@ -(void)setCursorAutoHideEnabled:(BOOL)enabled{
    CGWarpMouseCursorPosition(CGPointMake(NSMidX(f),top-NSMidY(f)));   /* clicks land in the window */
    CGAssociateMouseAndMouseCursorPosition(false);[NSCursor hide];window.acceptsMouseMovedEvents=YES;
   }else{
@@ -230,7 +238,7 @@ index 86e9565..bcfa5a1 100644
    window.acceptsMouseMovedEvents=((TOTKInputView *)window.contentView).cursorAutoHideActive;
   }
   fprintf(stderr,"[totk] mouse %s\n",want?"held by the window (the settings panel, key 1, or Command-Tab lets it go)":"let go");
-@@ -649,7 +662,7 @@ void runtime_front_resize_aspect(double ratio){
+@@ -649,7 +668,7 @@ void runtime_front_resize_aspect(double ratio){
  @interface TOTKWindowDelegate:NSObject<NSWindowDelegate>
  @end
  @implementation TOTKWindowDelegate
@@ -239,7 +247,7 @@ index 86e9565..bcfa5a1 100644
  -(void)windowDidResignKey:(NSNotification *)n{(void)n;front_playtime_tick(YES);atomic_store(&focused,0);[(TOTKInputView *)window.contentView setCursorAutoHideEnabled:NO];front_mouse_update();runtime_gamepad_focus(0);runtime_input_clear_window();runtime_oe_push_message(15);fprintf(stderr,"[totk] window lost focus\n");front_sr_window();}
  /* The process ends with the window. Save writes go straight to the files (runtime/fs_host.c), so a close in the middle of a
     save waits (up to 15 s, the window already gone) until the game has written and committed it (runtime_fs_save_busy). */
-@@ -723,6 +736,7 @@ -(void)toggleFullscreen:(id)sender;
+@@ -723,6 +742,7 @@ -(void)toggleFullscreen:(id)sender;
  -(void)chooseFrameLimit:(NSMenuItem *)sender;
  @end
  @implementation TOTKMenuActions
@@ -247,7 +255,7 @@ index 86e9565..bcfa5a1 100644
  -(void)openSettings:(id)sender{(void)sender;settings_show(1);}
  -(void)toggleFullscreen:(id)sender{(void)sender;[window toggleFullScreen:nil];}
  -(void)chooseFrameLimit:(NSMenuItem *)sender{
-@@ -747,9 +761,14 @@ static void front_install_menu(void){
+@@ -747,9 +767,14 @@ static void front_install_menu(void){
   NSMenu *menu=[NSMenu new],*appMenu=[[NSMenu alloc] initWithTitle:@GAME_NAME];
   NSMenuItem *appItem=[[NSMenuItem alloc] initWithTitle:@GAME_NAME action:nil keyEquivalent:@""];
   appItem.submenu=appMenu;[menu addItem:appItem];
@@ -262,7 +270,27 @@ index 86e9565..bcfa5a1 100644
   front_menu_cloud_add(appMenu);
   NSMenuItem *quit=[[NSMenuItem alloc] initWithTitle:@(TOTK_UI("退出 " GAME_NAME,"Quit " GAME_NAME)) action:@selector(performClose:) keyEquivalent:@"q"];
   quit.keyEquivalentModifierMask=NSEventModifierFlagCommand;quit.target=window;[appMenu addItem:quit];
-@@ -879,7 +898,7 @@ corners by the present encoder (gfx/nvn/fps_overlay.c). The box sits under the o
+@@ -767,6 +792,9 @@ static void front_install_menu(void){
+  }
+  NSMenuItem *screen=[[NSMenuItem alloc] initWithTitle:@"" action:@selector(displayRate:) keyEquivalent:@""];
+  screen.target=menuActions;[view addItem:screen];
++#ifdef TOTK_GAME_V143
++ ls_add_map_menu(view);
++#endif
+  front_menubar_fps_add(menu);NSApp.mainMenu=menu;
+ }
+ /* execv can make Launch Services show the nested runtime as a generic Unix executable.
+@@ -866,6 +894,9 @@ corners by the present encoder (gfx/nvn/fps_overlay.c). The box sits under the o
+    [window.contentView addSubview:mirror positioned:NSWindowBelow relativeTo:bootOverlay];}
+   TOTKHudBox *box=[[TOTKHudBox alloc] initWithFrame:NSZeroRect];box.autoresizingMask=NSViewMinXMargin|NSViewMinYMargin;
+   [window.contentView addSubview:box positioned:NSWindowBelow relativeTo:bootOverlay];hudBox=box;
++#ifdef TOTK_GAME_V143
++  [lsMaps installMini];
++#endif
+   /* The settings panel's FPS graph switch, one for both games (user 2026-10-29: "改成两个游戏共用 默认打开"): fps-graph.txt
+      in the folder above the game's ("on" / "off"), on when there is none. */
+   {char word[16];fpsGraphEnabled=1;if(runtime_shared_setting_word("fps-graph.txt",word,sizeof word))fpsGraphEnabled=!!strncmp(word,"off",3);}
+@@ -879,7 +910,7 @@ corners by the present encoder (gfx/nvn/fps_overlay.c). The box sits under the o
  #ifdef GAME_INBOX_ID   /* game_version.h names Breath of the Wild, Bananza and Pokopia; Tears of the Kingdom otherwise */
    mng_active_start(@GAME_INBOX_ID, mng_active_version());
  #else
