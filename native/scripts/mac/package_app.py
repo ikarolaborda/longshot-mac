@@ -14,6 +14,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 APP_ID = "dev.longshot.game"
+STABLE_TAG = re.compile(r"v(\d+\.\d+\.\d+)-mac\.([1-9]\d*)")
 BACKENDS = ("longshot_mtl.dylib", "renhdrum.dylib", "libSDL3.0.dylib", "libSDL2-2.0.0.dylib")
 GAME_FILES = ("romfs", "image.bin", "texts",
               "longshot_version.txt", "longshot_options.ini", "language.txt")
@@ -242,7 +243,7 @@ def main():
         support_name = "Longshot Experimental"
     release = experimental
     if args.stable_release:
-        release = re.fullmatch(r"v(\d+\.\d+\.\d+)-mac\.([1-9]\d*)", args.stable_release)
+        release = STABLE_TAG.fullmatch(args.stable_release)
         if not release:
             parser.error("Invalid stable Mac release tag.")
     support = Path.home() / "Library/Application Support" / support_name

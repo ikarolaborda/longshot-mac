@@ -3,13 +3,16 @@
 The native Apple silicon game and its Metal renderer are in the [native source tree](native).
 The original launcher and its build tools are also available.
 
-The [Tears of the Kingdom preview](native/totk/README.md) adds a two-game library, native Metal rendering, Longshot controls and a live cheat menu for TotK 1.4.3.
+Longshot supports **Ocarina of Time** and **Tears of the Kingdom** on Apple silicon. With one game installed, Longshot opens it directly. With both installed, it asks which one to play. Each game keeps its own saves.
 
 ## Native game
 
-Download the Mac installer and checksum from the [latest stable release](https://github.com/ikarolaborda/longshot-mac/releases/latest), unzip the installer, and open it. Choose your existing macOS Longshot game build when prompted. The installer builds from a private copy of your files, prepares Metal shaders for your GPU, and installs `Longshot.app` in Applications. Keep the original build folder for future updates.
+Download `Longshot-Mac-Installer.zip` from the latest stable release, unzip it, and open the installer. Choose a game to install or update. To add the other game, run the same installer again. [Latest stable release](https://github.com/ikarolaborda/longshot-mac/releases/latest)
 
-The build needs Xcode command-line tools, a Python environment that can run the original builder, and the libraries used by your macOS build, including SDL and the audio/video libraries. The native game renders and draws its settings menu with Metal. It uses the Ocarina of Time shader service and shader data from your prepared game folder. You can build and run the native game without a Vulkan SDK, loader, or driver.
+- **Ocarina of Time** uses your existing prepared macOS Longshot game folder. The installer builds from a private copy and prepares Metal shaders for your GPU. Keep the original folder for future updates.
+- **Tears of the Kingdom** uses your local base game, the 1.4.3 update, and your `prod.keys` file. Setup requires Python 3.14 or later and downloads the pinned build tools. [TotK controls and setup](native/totk/README.md)
+
+The Ocarina of Time build needs Xcode command-line tools, a Python environment that can run the original builder, and the libraries used by your macOS build, including SDL and the audio/video libraries. The native game renders and draws its settings menu with Metal. It uses the Ocarina of Time shader service and shader data from your prepared game folder. You can build and run the native game without a Vulkan SDK, loader, or driver.
 
 ### Side-by-side Metal preview
 

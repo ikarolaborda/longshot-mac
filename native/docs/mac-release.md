@@ -1,3 +1,11 @@
+## New in v3.2.0-mac.11
+
+Longshot now plays **Ocarina of Time** and **Tears of the Kingdom** from the same Mac app. If you have one game installed, it opens directly. If you have both, Longshot asks which one to play. The games keep separate saves.
+
+Download `Longshot-Mac-Installer.zip`, unzip it and open the installer. Choose **Ocarina of Time** to update your prepared Longshot folder. Choose **Tears of the Kingdom** to import your local base game, 1.4.3 update and `prod.keys` file. Run the same installer again to add the other title. TotK setup requires Apple silicon and Python 3.14 or later.
+
+TotK adds native Metal rendering, selectable frame limits, keyboard and mouse controls, and an in-game cheat menu on **keypad 5**. With **Multi Jump** enabled, tap **Space** again while airborne for another jump. Hold Space for a single jump. [Controls and setup](https://github.com/ikarolaborda/longshot-mac/blob/v3.2.0-mac.11/native/totk/README.md)
+
 ## New in v3.2.0-mac.10
 
 The standard Longshot app now includes the native Metal renderer and the startup improvements from experimental build 4. The installer prepares the graphics shaders for your Mac once. Adaptive mode restores your selected gameplay frame rate when Link enters the world. This release also improves audio buffering and prepares more graphics resources before you enter Hyrule Field and Gerudo areas.

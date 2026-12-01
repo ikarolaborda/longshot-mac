@@ -22,7 +22,14 @@ jobs:
           native/scripts/mac/build_release_installer.sh HEAD:native "$installer" "$GITHUB_REF_NAME"
           lipo "$installer" -verify_arch arm64
           codesign --verify --strict "$installer"
-          if [ "$(uname -m)" = arm64 ]; then "./$installer" --help; fi
+          if [ "$(uname -m)" = arm64 ]; then
+            "./$installer" --help
+            if [ "$installer" = Longshot-Mac-Installer ]; then
+              "./$installer" --help | grep -q -- '--totk BASE UPDATE PROD_KEYS'
+              xcrun clang -Wall -Wextra -Werror -fobjc-arc -framework AppKit native/totk/tests/title_picker.m -o "$RUNNER_TEMP/title-picker-test"
+              "$RUNNER_TEMP/title-picker-test"
+            fi
+          fi
           zip -j "$installer.zip" "$installer"
           shasum -a 256 "$installer.zip" > SHA256SUMS
           echo "INSTALLER=$installer" >> "$GITHUB_ENV"

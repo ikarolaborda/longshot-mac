@@ -4,7 +4,7 @@ Open **Longshot** in Applications. If you have installed both games, choose **Oc
 
 The TotK installer supports the base game with the 1.4.3 update on Apple silicon. It uses TotK Recomp to read the executable and translate cheat definitions. MacNativeGames runs the game on ARM64 and renders it with Metal. The installer downloads pinned versions of both projects. [TotK Recomp](https://github.com/valentderah/totk-pc-recomp) · [MacNativeGames](https://github.com/ly05010419/MacNativeGames)
 
-From the repository root, run this command with the paths to your local files. The first build prepares the shaders for Metal. It adds the picker to Longshot and stores the TotK engine in Application Support. The game files, input keys, equipment names, and generated code stay on your Mac.
+In the Mac release installer, choose **Tears of the Kingdom** and select your base game, 1.4.3 update and `prod.keys` when prompted. Install Python 3.14 or later before running the installer. To build directly from the repository instead, run the command below with the paths to your local files. The first build prepares the shaders for Metal. It adds the picker to Longshot and stores the TotK engine in Application Support. The game files, input keys, equipment names, and generated code stay on your Mac.
 
 ```sh
 python3.14 native/totk/install.py "/path/to/base.xci" "/path/to/update.nsp" "/path/to/prod.keys"

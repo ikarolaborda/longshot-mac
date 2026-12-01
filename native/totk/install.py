@@ -15,6 +15,10 @@ from pathlib import Path
 from compile_cheats import PACK_SHA
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "scripts/mac"))
+from package_app import STABLE_TAG, install_app
+from title_library import add_title_picker, installation_lock
+
 SUPPORT = Path.home() / "Library/Application Support/Longshot/TotK"
 RECOMP = "889da4e742729f9d810d0e6cafd20884b11e566b"
 BACKEND = "e64e6b38ff6c41121b9cc9f614194666b8b3bf84"
@@ -45,21 +49,17 @@ def checkout(url, revision, path, folders):
     return path
 
 
-def install_picker():
-    sys.path.insert(0, str(HERE.parent / "scripts/mac"))
-    from package_app import install_app
-    from title_library import add_title_picker
-    from title_library import installation_lock
+def install_picker(release):
     with installation_lock():
         # This bundle goes in a shared Applications directory. Private imports keep their caller's umask.
         private_mask = os.umask(0o022)
         try:
-            install_public_bundle(install_app, add_title_picker)
+            install_public_bundle(release)
         finally:
             os.umask(private_mask)
 
 
-def install_public_bundle(install_app, add_title_picker):
+def install_public_bundle(release):
     locations = [Path("/Applications/Longshot.app"), Path.home()/"Applications/Longshot.app"]
     target = next((p for p in locations if p.exists()), None)
     if target is None:
@@ -87,6 +87,8 @@ def install_public_bundle(install_app, add_title_picker):
             folder.chmod(0o755)
         shutil.copyfile(HERE/"Credits.rtf", contents/"Resources/Credits.rtf")
         (contents/"Resources/Credits.rtf").chmod(0o644)
+        if release:
+            info.update(CFBundleShortVersionString=release[1], CFBundleVersion=release[2], LongshotReleaseTag=release[0])
         add_title_picker(app, info)
         (contents/"Info.plist").write_bytes(plistlib.dumps(info))
         (contents/"Info.plist").chmod(0o644)
@@ -99,7 +101,7 @@ def install_public_bundle(install_app, add_title_picker):
     print(f"Installed the game selector in {target}", flush=True)
 
 
-def build(base, update, keys):
+def build(base, update, keys, release=None):
     cache = SUPPORT / "Sources"
     cache.mkdir(parents=True, exist_ok=True)
     recomp = checkout("https://github.com/valentderah/totk-pc-recomp.git", RECOMP, cache/RECOMP, ["tools", "recomp"])
@@ -136,14 +138,20 @@ def build(base, update, keys):
     run(title/"Contents/MacOS/TOTK", "--check")
     if plistlib.loads((title/"Contents/Info.plist").read_bytes())['CFBundleIdentifier'] != 'dev.longshot.game.totk':
         raise ValueError("Incorrect game bundle identity")
-    install_picker()
+    install_picker(release)
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for name in ("base", "update", "keys"):
         p.add_argument(name, type=Path)
+    p.add_argument("--stable-release", metavar="TAG", help="set the version of the shared Longshot app")
     a = p.parse_args()
+    release = None
+    if a.stable_release:
+        release = STABLE_TAG.fullmatch(a.stable_release)
+        if not release:
+            p.error("Invalid stable Mac release tag.")
     if platform.system() != "Darwin" or platform.machine() != "arm64" or sys.version_info[:2] < (3, 14):
         p.error("Use Python 3.14 or later on an Apple silicon Mac.")
     files = [x.expanduser().resolve(strict=True) for x in (a.base, a.update, a.keys)]
@@ -151,4 +159,4 @@ if __name__ == "__main__":
     SUPPORT.mkdir(parents=True, exist_ok=True)
     with (SUPPORT/"install.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        build(*files)
+        build(*files, release=release)
